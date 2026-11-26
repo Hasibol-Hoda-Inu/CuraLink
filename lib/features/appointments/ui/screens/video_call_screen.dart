@@ -144,6 +144,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
   }
 
   Future<void> _initializeAgora() async {
+    String rtcStep = 'request permissions';
     try {
       final permissions = await [
         Permission.camera,
@@ -163,6 +164,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
       final engine = createAgoraRtcEngine();
       _engine = engine;
 
+      rtcStep = 'initialize';
       await engine.initialize(
         const RtcEngineContext(
           appId: AgoraConfig.appId,
@@ -240,9 +242,10 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
 
       engine.registerEventHandler(_eventHandler!);
 
+      rtcStep = 'enableVideo';
       await engine.enableVideo();
+      rtcStep = 'startPreview';
       await engine.startPreview();
-      await engine.setEnableSpeakerphone(true);
 
       if (!mounted || _isEnding) return;
 
@@ -252,7 +255,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
       );
 
       setState(() {});
-
+      rtcStep = 'joinChannel';
       await engine.joinChannel(
         token: AgoraConfig.rtcToken,
         channelId: AgoraConfig.channelName,
@@ -266,8 +269,14 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
           autoSubscribeVideo: true,
         ),
       );
-    } catch (error) {
-      debugPrint('Agora initialization error: $error');
+
+      // rtcStep = 'setEnableSpeakerphone';
+      // await engine.setEnableSpeakerphone(true);
+
+    } catch (error, stackTrace) {
+      debugPrint('🔴 RTC FAILED AT: $rtcStep');
+      debugPrint('🔴 RTC ERROR: $error');
+      debugPrintStack(stackTrace: stackTrace);
 
       if (mounted && !_isEnding) {
         setState(() => _error = error.toString());
@@ -416,7 +425,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
           child: Padding(
             padding: EdgeInsets.all(24.w),
             child: Column(
-              mainAxisSize: MainAxisSize.min,
+              mainAxisSize: .min,
               spacing: 16.h,
               children: [
                 Icon(Icons.error_outline, size: 48.sp, color: Colors.red),
@@ -434,13 +443,14 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFF101827),
       body: Stack(
+        fit: StackFit.expand,
         children: [
           Positioned.fill(
             child: _remoteController != null && !_remoteCameraOff
                 ? AgoraVideoView(controller: _remoteController!)
                 : Center(
                     child: Column(
-                      mainAxisSize: MainAxisSize.min,
+                      mainAxisSize: .min,
                       spacing: 12.h,
                       children: [
                         Icon(
@@ -468,7 +478,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
             child: Padding(
               padding: EdgeInsets.all(20.w),
               child: Column(
-                mainAxisSize: MainAxisSize.min,
+                mainAxisSize: .min,
                 spacing: 4.h,
                 children: [
                   Text(
@@ -526,67 +536,73 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
             left: 0,
             right: 0,
             bottom: 0,
-            child: SafeArea(
-              child: Padding(
-                padding: EdgeInsets.all(20.w),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    _callControl(
-                      icon: _micMuted ? Icons.mic_off : Icons.mic,
-                      label: 'Microphone',
-                      active: _micMuted,
-                      onPressed: _toggleMicrophone,
-                    ),
-                    _callControl(
-                      icon: _cameraEnabled
-                          ? Icons.videocam
-                          : Icons.videocam_off,
-                      label: 'Camera',
-                      active: !_cameraEnabled,
-                      onPressed: _toggleCamera,
-                    ),
-                    _callControl(
-                      icon: Icons.cameraswitch_outlined,
-                      label: 'Switch',
-                      onPressed: _switchCamera,
-                    ),
-                    _callControl(
-                      icon: _speakerEnabled ? Icons.volume_up : Icons.hearing,
-                      label: 'Speaker',
-                      active: _speakerEnabled,
-                      onPressed: _toggleSpeaker,
-                    ),
-                    Column(
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: 6.h,
-                      children: [
-                        IconButton.filled(
-                          onPressed: _isEnding ? null : _endCall,
-                          style: IconButton.styleFrom(
-                            fixedSize: Size.square(50.w),
-                            backgroundColor: Colors.red,
-                            foregroundColor: Colors.white,
-                          ),
-                          icon: const Icon(Icons.call_end),
-                        ),
-                        Text(
-                          'End',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 11.sp,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
+            child: _buildBottomControls(),
           ),
         ],
       ),
     );
+  }
+
+  SafeArea _buildBottomControls() {
+    return SafeArea(
+            child: Padding(
+              padding: EdgeInsets.all(20.w),
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 18.w,
+                runSpacing: 14.h,
+                children: [
+                  _callControl(
+                    icon: _micMuted ? Icons.mic_off : Icons.mic,
+                    label: 'Microphone',
+                    active: _micMuted,
+                    onPressed: _toggleMicrophone,
+                  ),
+                  _callControl(
+                    icon: _cameraEnabled
+                        ? Icons.videocam
+                        : Icons.videocam_off,
+                    label: 'Camera',
+                    active: !_cameraEnabled,
+                    onPressed: _toggleCamera,
+                  ),
+                  _callControl(
+                    icon: Icons.cameraswitch_outlined,
+                    label: 'Switch',
+                    onPressed: _switchCamera,
+                  ),
+                  _callControl(
+                    icon: _speakerEnabled ? Icons.volume_up : Icons.hearing,
+                    label: 'Speaker',
+                    active: _speakerEnabled,
+                    onPressed: _toggleSpeaker,
+                  ),
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 6.h,
+                    children: [
+                      IconButton.filled(
+                        onPressed: _isEnding ? null : _endCall,
+                        style: IconButton.styleFrom(
+                          fixedSize: Size.square(50.w),
+                          backgroundColor: Colors.red,
+                          foregroundColor: Colors.white,
+                        ),
+                        icon: const Icon(Icons.call_end),
+                      ),
+                      Text(
+                        'End',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 11.sp,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
   }
 
   @override

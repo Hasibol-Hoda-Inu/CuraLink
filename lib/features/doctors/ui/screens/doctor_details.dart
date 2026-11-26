@@ -3,7 +3,6 @@ import 'package:curalink/application/routes/app_route_const.dart';
 import 'package:curalink/features/doctors/ui/widgets/consultation_type_card.dart';
 import 'package:curalink/features/doctors/ui/widgets/date_card.dart';
 import 'package:curalink/features/doctors/ui/widgets/doc_profile.dart';
-import 'package:curalink/features/doctors/ui/widgets/review_chip.dart';
 import 'package:curalink/features/doctors/ui/widgets/status_card.dart';
 import 'package:curalink/features/doctors/ui/widgets/time_slot_chip.dart';
 import 'package:flutter/material.dart';

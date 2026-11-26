@@ -1,4 +1,3 @@
-import 'package:curalink/application/assets_path.dart';
 import 'package:curalink/application/routes/app_route_const.dart';
 import 'package:curalink/features/blog/ui/widgets/health_tips_card.dart';
 import 'package:curalink/features/blog/ui/widgets/post_container.dart';
