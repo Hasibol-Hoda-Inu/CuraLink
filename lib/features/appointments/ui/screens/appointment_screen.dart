@@ -26,7 +26,7 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> {
         centerTitle: true,
       ),
       body: ListView.separated(
-        padding: EdgeInsets.all(20.w),
+        padding: EdgeInsets.symmetric(horizontal: 20.w),
         itemCount: 2,
         separatorBuilder: (_, _) => SizedBox(height: 16.h),
         itemBuilder: (context, index) {
