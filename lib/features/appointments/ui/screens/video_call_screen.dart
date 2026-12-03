@@ -1,14 +1,11 @@
 import 'dart:async';
 
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
-import 'package:curalink/application/agora_config.dart';
 import 'package:curalink/application/app_colors.dart';
-import 'package:curalink/features/appointments/services/agora_rtc_service.dart';
 import 'package:curalink/features/appointments/ui/providers/video_call_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
 class VideoCallScreen extends StatefulWidget {
@@ -21,196 +18,34 @@ class VideoCallScreen extends StatefulWidget {
 }
 
 class _VideoCallScreenState extends State<VideoCallScreen> {
-  final AgoraRtcService _agoraRtcService = AgoraRtcService();
   late final VideoCallProvider _videoCallProvider;
-
-  RtcEngine? _engine;
-  RtcEngineEventHandler? _eventHandler;
-  VideoViewController? _remoteController;
-
-  late final Future<void> _initialization;
-  Future<void>? _cleanupFuture;
-
-  bool _isEnding = false;
+  final Object _callOwner = Object();
+  bool get _isEnding => _videoCallProvider.isEnding;
 
   @override
   void initState() {
     super.initState();
+
     _videoCallProvider = context.read<VideoCallProvider>();
 
-    _initialization = Future<void>.microtask(() async {
-      if (!mounted || _isEnding) return;
-
-      _videoCallProvider.resetConnectionState();
-      await _initializeAgora();
-    });
+    unawaited(
+      _videoCallProvider.startCall(_callOwner),
+    );
   }
 
-  Future<void> _initializeAgora() async {
-    String rtcStep = 'requestPermissions';
-
-    try {
-      await _agoraRtcService.requestPermissions();
-
-      if (AgoraConfig.rtcToken.isEmpty) {
-        throw StateError('🔴 Agora RTC token is missing');
-      }
-
-      if (!mounted || _isEnding) return;
-
-      rtcStep = 'initialize';
-      final engine = await _agoraRtcService.initialize();
-      _engine = engine;
-
-      if (!mounted || _isEnding) return;
-
-      _eventHandler = RtcEngineEventHandler(
-        onJoinChannelSuccess: (connection, elapsed) {
-          if (!mounted || _isEnding) return;
-
-          _videoCallProvider.onChannelJoined();
-          _videoCallProvider.syncSpeakerState(engine);
-
-          debugPrint('Joined Agora channel: ${connection.channelId}',);
-        },
-
-        onUserJoined: (connection, uid, elapsed) {
-          if (!mounted || _isEnding) return;
-          if (_videoCallProvider.remoteUid == uid &&
-              _remoteController != null) {
-            return;
-          }
-
-          _remoteController?.dispose();
-
-          _remoteController = VideoViewController.remote(
-            rtcEngine: engine,
-            canvas: VideoCanvas(uid: uid),
-            connection: connection,
-          );
-
-          _videoCallProvider.onRemoteUserJoined(uid);
-        },
-
-        onUserOffline: (connection, uid, reason) {
-          if (!mounted || _isEnding || _videoCallProvider.remoteUid != uid) {
-            return;
-          }
-
-          _remoteController?.dispose();
-          _remoteController = null;
-
-          _videoCallProvider.onRemoteUserOffline();
-        },
-
-        onUserMuteVideo: (connection, uid, muted) {
-          if (!mounted || _isEnding) return;
-
-          _videoCallProvider.onRemoteUserMuteVideo(uid, muted);
-        },
-
-        onTokenPrivilegeWillExpire: (connection, token) {
-          if (!mounted || _isEnding) return;
-
-          _videoCallProvider.onTokenExpiring();
-        },
-
-        onError: (error, message) {
-          debugPrint('🔴 Agora RTC error: $error - $message');
-        },
-      );
-
-      rtcStep = 'prepareVideo';
-      await _agoraRtcService.prepareVideo(engine, _eventHandler!);
-
-      if (!mounted || _isEnding) return;
-
-      _videoCallProvider.setLocalController(
-        VideoViewController(
-          rtcEngine: engine,
-          canvas: const VideoCanvas(uid: 0),
-        ),
-      );
-
-      rtcStep = 'joinChannel';
-      await _agoraRtcService.joinChannel(engine);
-    } catch (error, stackTrace) {
-      debugPrint('🔴 RTC FAILED AT: $rtcStep');
-      debugPrint('🔴 RTC ERROR: $error');
-      debugPrintStack(stackTrace: stackTrace);
-
-      if (mounted && !_isEnding) {
-        _videoCallProvider.setError(error.toString());
-      }
-    }
-  }
-
-  Future<void> _endCall() async {
-    if (_isEnding) return;
-
-    setState(() => _isEnding = true);
-
-    try {
-      await _cleanup();
-    } catch (error) {
-      debugPrint('Agora cleanup error: $error');
-    }
-
-    if (mounted) context.pop();
-  }
-
-  Future<void> _cleanup() {
-    return _cleanupFuture ??= _releaseResources();
-  }
-
-  Future<void> _releaseResources() async {
-    _videoCallProvider.stopCallTimer();
-
-    await _initialization;
-
-    final engine = _engine;
-    if (engine == null) return;
-
-    if (_eventHandler != null) {
-      engine.unregisterEventHandler(_eventHandler!);
-    }
-
-    _remoteController?.dispose();
-    await _videoCallProvider.releaseLocalController();
-
-    try {
-      await engine.leaveChannel();
-    } finally {
-      await engine.release();
-    }
-  }
-
-  Widget _callControl({
-    required IconData icon,
-    required String label,
-    required VoidCallback onPressed,
-    bool active = false,
-  }) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 6.h,
-      children: [
-        IconButton.filledTonal(
-          onPressed: _isEnding ? null : onPressed,
-          style: IconButton.styleFrom(
-            fixedSize: Size.square(50.w),
-            backgroundColor: active
-                ? AppColors.primaryColor
-                : const Color(0xFF283448),
-            foregroundColor: Colors.white,
-          ),
-          icon: Icon(icon, size: 22.sp),
-        ),
-        Text(
-          label,
-          style: TextStyle(color: Colors.white, fontSize: 11.sp),
-        ),
-      ],
+  @override
+  Widget build(BuildContext context) {
+    return Selector<
+        VideoCallProvider,
+        ({String? error, bool isEnding})
+    >(
+      selector: (_, provider) => (
+      error: provider.error,
+      isEnding: provider.isEnding,
+      ),
+      builder: (context, state, child) {
+        return _buildScreen(context, state.error);
+      },
     );
   }
 
@@ -249,48 +84,57 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
         fit: StackFit.expand,
         children: [
           Positioned.fill(
-            child:
-                Selector<
-                  VideoCallProvider,
-                  ({bool isJoined, int? remoteUid, bool remoteCameraOff})
-                >(
-                  selector: (_, provider) => (
-                    isJoined: provider.isJoined,
-                    remoteUid: provider.remoteUid,
-                    remoteCameraOff: provider.remoteCameraOff,
-                  ),
-                  builder: (context, state, child) {
-                    if (_remoteController != null && !state.remoteCameraOff) {
-                      return AgoraVideoView(controller: _remoteController!);
-                    }
-                    return Center(
-                      child: Column(
-                        mainAxisSize: .min,
-                        spacing: 12.h,
-                        children: [
-                          Icon(
-                            Icons.person_outline,
-                            color: Colors.white54,
-                            size: 72.sp,
-                          ),
-                          Text(
-                            !state.isJoined
-                                ? 'Connecting...'
-                                : state.remoteUid == null
-                                ? 'Waiting for doctor to join'
-                                : 'Doctor camera is off',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 14.sp,
-                            ),
-                          ),
-                          if (!state.isJoined)
-                            const CircularProgressIndicator(),
-                        ],
+            child: Selector<
+                VideoCallProvider,
+                ({
+                bool isJoined,
+                int? remoteUid,
+                bool remoteCameraOff,
+                VideoViewController? controller,
+                })
+            >(
+              selector: (_, provider) => (
+              isJoined: provider.isJoined,
+              remoteUid: provider.remoteUid,
+              remoteCameraOff: provider.remoteCameraOff,
+              controller: provider.remoteController,
+              ),
+              builder: (context, state, child) {
+                if (state.controller != null &&
+                    !state.remoteCameraOff) {
+                  return AgoraVideoView(
+                    controller: state.controller!,
+                  );
+                }
+
+                return Center(
+                  child: Column(
+                    mainAxisSize: .min,
+                    spacing: 12.h,
+                    children: [
+                      Icon(
+                        Icons.person_outline,
+                        color: Colors.white54,
+                        size: 72.sp,
                       ),
-                    );
-                  },
-                ),
+                      Text(
+                        !state.isJoined
+                            ? 'Connecting...'
+                            : state.remoteUid == null
+                            ? 'Waiting for doctor to join'
+                            : 'Doctor camera is off',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 14.sp,
+                        ),
+                      ),
+                      if (!state.isJoined)
+                        const CircularProgressIndicator(),
+                    ],
+                  ),
+                );
+              },
+            ),
           ),
           SafeArea(
             child: Padding(
@@ -308,13 +152,13 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
                     ),
                   ),
                   Selector<
-                    VideoCallProvider,
-                    ({bool isJoined, int? remoteUid, String duration})
+                      VideoCallProvider,
+                      ({bool isJoined, int? remoteUid, String duration})
                   >(
                     selector: (_, provider) => (
-                      isJoined: provider.isJoined,
-                      remoteUid: provider.remoteUid,
-                      duration: provider.callDuration,
+                    isJoined: provider.isJoined,
+                    remoteUid: provider.remoteUid,
+                    duration: provider.callDuration,
                     ),
                     builder: (context, state, child) {
                       return Text(
@@ -361,23 +205,27 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
                 borderRadius: BorderRadius.circular(12.r),
                 border: Border.all(color: Colors.white24),
               ),
-              child: Selector<VideoCallProvider, ({VideoViewController? controller, bool cameraEnabled})>(
-                    selector: (_, provider) => (
-                      controller: provider.localController,
-                      cameraEnabled: provider.cameraEnabled,
+              child:
+              Selector<
+                  VideoCallProvider,
+                  ({VideoViewController? controller, bool cameraEnabled})
+              >(
+                selector: (_, provider) => (
+                controller: provider.localController,
+                cameraEnabled: provider.cameraEnabled,
+                ),
+                builder: (context, state, child) {
+                  return state.controller != null && state.cameraEnabled
+                      ? AgoraVideoView(controller: state.controller!)
+                      : const Center(
+                    child: Icon(
+                      Icons.videocam_off_outlined,
+                      color: Colors.white,
+                      size: 32,
                     ),
-                    builder: (context, state, child) {
-                      return state.controller != null && state.cameraEnabled
-                          ? AgoraVideoView(controller: state.controller!)
-                          : const Center(
-                              child: Icon(
-                                Icons.videocam_off_outlined,
-                                color: Colors.white,
-                                size: 32,
-                              ),
-                            );
-                    },
-                  ),
+                  );
+                },
+              ),
             ),
           ),
           Positioned(
@@ -388,16 +236,6 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
           ),
         ],
       ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Selector<VideoCallProvider, String?>(
-      selector: (_, provider) => provider.error,
-      builder: (context, error, child) {
-        return _buildScreen(context, error);
-      },
     );
   }
 
@@ -418,7 +256,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
                   label: 'Microphone',
                   active: micMuted,
                   onPressed: () {
-                    _videoCallProvider.toggleMicrophone(_engine);
+                    _videoCallProvider.toggleMicrophone;
                   },
                 );
               },
@@ -431,7 +269,7 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
                   label: 'Camera',
                   active: !cameraEnabled,
                   onPressed: () {
-                    _videoCallProvider.toggleCamera(_engine);
+                    _videoCallProvider.toggleCamera;
                   },
                 );
               },
@@ -440,20 +278,18 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
               icon: Icons.cameraswitch_outlined,
               label: 'Switch',
               onPressed: () {
-                _videoCallProvider.switchCamera(_engine);
+                _videoCallProvider.switchCamera;
               },
             ),
             Selector<VideoCallProvider, bool>(
               selector: (_, provider) => provider.speakerEnabled,
               builder: (context, speakerEnabled, child) {
                 return _callControl(
-                  icon: speakerEnabled
-                      ? Icons.volume_up
-                      : Icons.hearing,
+                  icon: speakerEnabled ? Icons.volume_up : Icons.hearing,
                   label: 'Speaker',
                   active: speakerEnabled,
                   onPressed: () {
-                    _videoCallProvider.toggleSpeaker(_engine);
+                    _videoCallProvider.toggleSpeaker;
                   },
                 );
               },
@@ -483,9 +319,49 @@ class _VideoCallScreenState extends State<VideoCallScreen> {
     );
   }
 
+  Widget _callControl({required IconData icon, required String label, required VoidCallback onPressed, bool active = false}) {
+    return Column(
+      mainAxisSize: .min,
+      spacing: 6.h,
+      children: [
+        IconButton.filledTonal(
+          onPressed: _isEnding ? null : onPressed,
+          style: IconButton.styleFrom(
+            fixedSize: Size.square(50.w),
+            backgroundColor: active
+                ? AppColors.primaryColor
+                : const Color(0xFF283448),
+            foregroundColor: Colors.white,
+          ),
+          icon: Icon(icon, size: 22.sp),
+        ),
+        Text(
+          label,
+          style: TextStyle(color: Colors.white, fontSize: 11.sp),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _endCall() async {
+    if (_isEnding) return;
+
+    await _videoCallProvider.endCall(_callOwner);
+
+    if (mounted) {
+      context.pop();
+    }
+  }
+
   @override
   void dispose() {
-    unawaited(_cleanup());
+    unawaited(
+      _videoCallProvider.endCall(
+        _callOwner,
+        notifyImmediately: false,
+      ),
+    );
+
     super.dispose();
   }
 }

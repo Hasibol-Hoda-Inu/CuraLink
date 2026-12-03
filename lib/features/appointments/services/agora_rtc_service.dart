@@ -36,6 +36,14 @@ class AgoraRtcService {
     }
   }
 
+  Future<void> releaseEngine(RtcEngine engine) async {
+    try {
+      await engine.leaveChannel();
+    } finally {
+      await engine.release();
+    }
+  }
+
   Future<void> prepareVideo(RtcEngine engine, RtcEngineEventHandler eventHandler) async {
     engine.registerEventHandler(eventHandler);
     await engine.enableVideo();
@@ -82,5 +90,12 @@ class AgoraRtcService {
 
   Future<bool> isSpeakerEnabled(RtcEngine engine) async {
     return await engine.isSpeakerphoneEnabled();
+  }
+
+  void unregisterEventHandler(
+      RtcEngine engine,
+      RtcEngineEventHandler eventHandler,
+      ) {
+    engine.unregisterEventHandler(eventHandler);
   }
 }
